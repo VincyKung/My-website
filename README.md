@@ -21,6 +21,7 @@ npm run serve
 - `src/storage.js`：本机保存、备份和只补缺失项的恢复。
 - `src/sync.js`：离线变更队列与分批同步；正在计时的状态不跨设备同步。
 - `src/ai.js`：按所选周期整理发送给 AI 的数据；未选择的周期不会进入请求。
+- `src/import.js`、`src/import-file.js`：在浏览器读取旧 Excel／CSV，预览校验后转成网站时间记录。
 - `sw.js`：离线打开网站所需的页面缓存。
 - `worker/`：单用户账号、邮箱验证码、私密数据同步及 DeepSeek 代理 API。
 - `pages-api/`：把公开的 Pages API 请求通过 Cloudflare 内部服务绑定转到 Worker。
@@ -36,6 +37,10 @@ npm run serve
 4. 使用已有公开仓库 [VincyKung/My-website](https://github.com/VincyKung/My-website)。在仓库的 **Settings → Secrets and variables → Actions → Variables** 添加 `MY_TIME_API_BASE=https://my-time-sync.pages.dev`。将本项目推送到 `main`，在 **Settings → Pages** 选择 **GitHub Actions**。工作流会先测试，再生成网站并发布到 `https://vincykung.github.io/My-website/`。未设置 API 地址时构建会失败，避免把仅本机试用版误发布。
 5. 首次打开网站，点“首次设置”，用 Cloudflare 中设置的 `SETUP_TOKEN` 创建你唯一的邮箱账号。之后每次重新登录需密码和邮件验证码。完成首次设置后，服务器拒绝创建第二个账号。
 6. 在 Cloudflare 的 Worker `my-time-api` 设置中添加加密环境变量 `DEEPSEEK_API_KEY`，值为 DeepSeek 平台生成的 API Key。只在 Cloudflare 后台输入，不要放进 GitHub、浏览器代码或聊天。然后在网站的「统计与目标」或「复盘」页添加分析周期，点击「生成分析」。只有点击「保存这次分析」才会同步结果；调用所选数据会发送给 DeepSeek，API 费用单独计算。
+
+### 导入旧时间记录
+
+在「设置与数据」下载 Excel 模板，在“时间记录”页从第 2 行填写分类、具体事项、开始时间、结束时间和可选备注。时间写为北京时间 `YYYY-MM-DD HH:mm`，跨午夜的结束时间写第二天日期。上传 `.xlsx` 或同列名的 UTF-8 `.csv` 后，先查看可导入、重复、重叠和错误行；错误行需修改后重新上传。只有点击「确认导入」才会写入记录并同步。原始表格不会上传给服务器。此入口与“导入备份”不同，后者只接受网站导出的 JSON。
 
 以上需要账号所有者在各服务的后台完成。其他 GPT 账号可以继续修改代码，但不应获得你的账号密码或生产密钥。
 

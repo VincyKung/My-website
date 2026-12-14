@@ -3,6 +3,8 @@ import { loadState, saveState, backupText, parseBackup, mergeBackup } from './st
 import { collectChanges, applyChanges, enqueueChanges, flushSync, readSyncMeta } from './sync.js';
 import { API_BASE } from './config.js';
 import { buildAiContext, saveAiAnalysis } from './ai.js';
+import { previewImport, applyImport } from './import.js';
+import { readImportFile } from './import-file.js';
 
 let state = loadState();
 let view = 'today';
@@ -12,6 +14,8 @@ let reviewKind = 'day';
 let showCompare = false;
 let showTrend = false;
 let pendingImport = null;
+let legacyImportRows = null;
+let legacyImportPreview = null;
 let lastPersisted = structuredClone(state);
 let authToken = localStorage.getItem('my-time-token');
 let challengeId = null;
@@ -258,7 +262,10 @@ function writeReview(data, intent='save', shouldRender=true) {
   persist(shouldRender);
 }
 function renderSettings() {
-  return `${title('设置与数据','只保留你真正需要的选项。')}<p class="note">${esc(syncMessage)}${API_BASE&&readSyncMeta().pending.length?` · ${readSyncMeta().pending.length} 项待同步`:''}</p><div class="grid"><section class="panel"><h2>分类与事项</h2><ul class="list">${state.categories.map((c)=>`<li><div class="row-between"><strong>${esc(c.name)} ${c.archived?'<span class="pill">已停用</span>':''}</strong><div class="row"><button class="quiet" data-action="rename-category" data-id="${c.id}">改名</button><button class="quiet" data-action="archive-category" data-id="${c.id}">${c.archived?'启用':'停用'}</button></div></div>${state.activities.filter((a)=>a.categoryId===c.id).map((a)=>`<div class="row-between small" style="padding:8px 0 0 12px"><span>${esc(a.name)} ${a.archived?'（已停用）':''}</span><button class="quiet" data-action="rename-activity" data-id="${a.id}">改名</button><button class="quiet" data-action="archive-activity" data-id="${a.id}">${a.archived?'启用':'停用'}</button></div>`).join('')}</li>`).join('')}</ul><form id="category-form" class="row" style="margin-top:16px"><input name="name" placeholder="新分类名称" aria-label="新分类名称" required style="flex:1"><button class="secondary">添加分类</button></form><form id="activity-form" class="stack" style="margin-top:16px"><div class="form-row"><select name="categoryId" aria-label="所属分类">${activeCategories().map((c)=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select><input name="name" placeholder="新事项名称" aria-label="新事项名称" required></div><button class="secondary">添加事项</button></form></section><section class="panel"><h2>偏好与备份</h2>${API_BASE?`<p class="muted small">账号：${esc(localStorage.getItem('my-time-email')??'已登录')}</p>`:''}<p class="muted small">待处理重叠：${findConflicts(state.entries).size} 条</p><div class="stack"><div class="field"><label for="theme">外观</label><select id="theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></div><div class="field"><label for="long-timer">长时间计时提醒（小时）</label><input id="long-timer" type="number" min="1" max="48" value="${state.longTimerHours??8}"></div><div class="actions"><button class="secondary" data-action="export">下载完整备份</button><label class="quiet" style="display:inline-flex;align-items:center">导入备份<input id="import-file" type="file" accept="application/json,.json" hidden></label></div><p class="muted small">导入只添加缺少的记录，不覆盖现有记录。</p>${API_BASE&&authToken?'<button class="quiet" data-action="logout">退出登录</button>':''}</div></section></div><section class="panel" style="margin-top:22px"><h2>复盘必填栏目</h2><p class="muted small">日复盘固定为写满 10 件小事；其他周期由你选择。</p>${[['week','周'],['month','月'],['year','年']].map(([kind,label])=>`<div style="margin-top:16px"><h3>${label}复盘</h3><div class="row">${reviewFields[kind].map(([id,text])=>`<label class="row small"><input type="checkbox" data-required-kind="${kind}" value="${id}" ${state.reviewRequired?.[kind]?.includes(id)?'checked':''} style="width:auto;min-height:0">${text}</label>`).join('')}</div></div>`).join('')}</section>`;
+  return `${title('设置与数据','只保留你真正需要的选项。')}<p class="note">${esc(syncMessage)}${API_BASE&&readSyncMeta().pending.length?` · ${readSyncMeta().pending.length} 项待同步`:''}</p><div class="grid"><section class="panel"><h2>分类与事项</h2><ul class="list">${state.categories.map((c)=>`<li><div class="row-between"><strong>${esc(c.name)} ${c.archived?'<span class="pill">已停用</span>':''}</strong><div class="row"><button class="quiet" data-action="rename-category" data-id="${c.id}">改名</button><button class="quiet" data-action="archive-category" data-id="${c.id}">${c.archived?'启用':'停用'}</button></div></div>${state.activities.filter((a)=>a.categoryId===c.id).map((a)=>`<div class="row-between small" style="padding:8px 0 0 12px"><span>${esc(a.name)} ${a.archived?'（已停用）':''}</span><button class="quiet" data-action="rename-activity" data-id="${a.id}">改名</button><button class="quiet" data-action="archive-activity" data-id="${a.id}">${a.archived?'启用':'停用'}</button></div>`).join('')}</li>`).join('')}</ul><form id="category-form" class="row" style="margin-top:16px"><input name="name" placeholder="新分类名称" aria-label="新分类名称" required style="flex:1"><button class="secondary">添加分类</button></form><form id="activity-form" class="stack" style="margin-top:16px"><div class="form-row"><select name="categoryId" aria-label="所属分类">${activeCategories().map((c)=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select><input name="name" placeholder="新事项名称" aria-label="新事项名称" required></div><button class="secondary">添加事项</button></form></section><section class="panel"><h2>偏好与备份</h2>${API_BASE?`<p class="muted small">账号：${esc(localStorage.getItem('my-time-email')??'已登录')}</p>`:''}<p class="muted small">待处理重叠：${findConflicts(state.entries).size} 条</p><div class="stack"><div class="field"><label for="theme">外观</label><select id="theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></div><div class="field"><label for="long-timer">长时间计时提醒（小时）</label><input id="long-timer" type="number" min="1" max="48" value="${state.longTimerHours??8}"></div><div class="actions"><button class="secondary" data-action="export">下载完整备份</button><label class="quiet" style="display:inline-flex;align-items:center">导入备份<input id="import-file" type="file" accept="application/json,.json" hidden></label></div><p class="muted small">导入只添加缺少的记录，不覆盖现有记录。</p>${API_BASE&&authToken?'<button class="quiet" data-action="logout">退出登录</button>':''}</div></section></div>
+  <section class="panel" style="margin-top:22px"><h2>导入旧时间记录</h2><p class="muted small">先下载 Excel 模板，按北京时间填写开始和结束时间。也可以上传相同列名的 UTF-8 CSV。文件只在当前浏览器解析，确认后才加入记录。</p><div class="actions"><a class="secondary" href="./old-records-template.xlsx" download="旧时间记录导入模板.xlsx">下载 Excel 模板</a><label class="quiet" style="display:inline-flex;align-items:center">上传填写好的模板<input id="legacy-import-file" type="file" accept=".xlsx,.csv" hidden></label></div>
+  ${legacyImportPreview?`<div class="import-preview"><h3>导入预览</h3><p class="small">可导入 ${legacyImportPreview.valid.length} 条 · 重复跳过 ${legacyImportPreview.duplicates.length} 条 · 重叠待检查 ${legacyImportPreview.overlaps.length} 条 · 错误 ${legacyImportPreview.errors.length} 条</p><p class="muted small">将新建 ${legacyImportPreview.newCategories.length} 个分类、${legacyImportPreview.newActivities.length} 个具体事项。</p>${legacyImportPreview.errors.length?`<ul class="list">${legacyImportPreview.errors.map((item)=>`<li class="small warn-text">第 ${item.row} 行：${esc(item.message)}</li>`).join('')}</ul>`:''}${legacyImportPreview.overlaps.length?`<p class="muted small">重叠行：${legacyImportPreview.overlaps.map((item)=>item.row).join('、')}。导入后请在时间线检查。</p>`:''}<div class="actions"><button class="primary" data-action="legacy-import-confirm" ${legacyImportPreview.errors.length||!legacyImportPreview.valid.length?'disabled':''}>确认导入</button><button class="quiet" data-action="legacy-import-cancel">取消</button></div></div>`:''}</section>
+  <section class="panel" style="margin-top:22px"><h2>复盘必填栏目</h2><p class="muted small">日复盘固定为写满 10 件小事；其他周期由你选择。</p>${[['week','周'],['month','月'],['year','年']].map(([kind,label])=>`<div style="margin-top:16px"><h3>${label}复盘</h3><div class="row">${reviewFields[kind].map(([id,text])=>`<label class="row small"><input type="checkbox" data-required-kind="${kind}" value="${id}" ${state.reviewRequired?.[kind]?.includes(id)?'checked':''} style="width:auto;min-height:0">${text}</label>`).join('')}</div></div>`).join('')}</section>`;
 }
 function tick() {
   const timer=state.timers.find((t)=>!t.secondary); const clock=document.querySelector('#timer-clock'); if (!clock) return;
@@ -275,6 +282,13 @@ document.addEventListener('click',(event)=>{
   try {
     if(action==='auth-alternate'){authStage=authStage==='login'?'reset-request':'login';render();return;}
     if(action==='auth-setup'){authStage='setup';render();return;}
+    if(action==='legacy-import-cancel'){legacyImportRows=null;legacyImportPreview=null;render();return;}
+    if(action==='legacy-import-confirm'){
+      if(!legacyImportRows)return;
+      const fresh=previewImport(state,legacyImportRows);
+      if(JSON.stringify(fresh)!==JSON.stringify(legacyImportPreview)){legacyImportPreview=fresh;render();toast('数据已变化，请检查更新后的预览');return;}
+      state=applyImport(state,fresh);legacyImportRows=null;legacyImportPreview=null;persist();toast('旧记录已导入，联网后自动同步');return;
+    }
     if(action==='ai-add-period'){
       const kind=document.querySelector('#ai-kind').value, day=document.querySelector('#ai-date').value;
       const selection={kind,key:periodKey(day,kind)};
@@ -315,6 +329,10 @@ document.addEventListener('change',async(event)=>{
   if(event.target.id==='long-timer'){state.longTimerHours=+event.target.value;persist();}
   if(event.target.dataset.requiredKind){const kind=event.target.dataset.requiredKind;state.reviewRequired??={};const values=new Set(state.reviewRequired[kind]??[]);event.target.checked?values.add(event.target.value):values.delete(event.target.value);state.reviewRequired[kind]=[...values];persist();}
   if(event.target.id==='import-file'){try{const incoming=parseBackup(await event.target.files[0].text());pendingImport=mergeBackup(state,incoming);const count=pendingImport.entries.length-state.entries.length;openDialog('import','', '恢复备份',`<p class="muted">将添加 ${count} 条时间记录及备份中缺少的设置。现有数据保持不变。</p>`);}catch(error){toast(error.message);}}
+  if(event.target.id==='legacy-import-file'){
+    try { const rows=await readImportFile(event.target.files[0]);legacyImportRows=rows;legacyImportPreview=previewImport(state,rows);render(); }
+    catch(error){legacyImportRows=null;legacyImportPreview=null;toast(error.message);}
+  }
 });
 function saveDraftNow(){
   if(draftTimer===null)return;
