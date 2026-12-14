@@ -11,7 +11,7 @@ test('AI analysis requires login and sends only chosen context to DeepSeek', asy
   const env = { ALLOWED_ORIGIN: 'https://example.github.io', DEEPSEEK_API_KEY: 'server-only-key', DB: { prepare: () => ({ bind: (value) => ({ first: async () => value === hash ? { token_hash: hash } : null }) }) } };
   const oldFetch = globalThis.fetch;
   let upstreamCalls = 0;
-  globalThis.fetch = async (url, options) => { upstreamCalls++; assert.equal(url, 'https://api.deepseek.com/chat/completions'); assert.equal(options.headers.Authorization, 'Bearer server-only-key'); const sent = JSON.parse(options.body); assert.equal(sent.model, 'deepseek-flash'); assert.match(sent.messages[1].content, /如何改进/); return new Response(JSON.stringify({ choices: [{ message: { content: '每天固定学习时间' } }] }), { status: 200 }); };
+  globalThis.fetch = async (url, options) => { upstreamCalls++; assert.equal(url, 'https://api.deepseek.com/chat/completions'); assert.equal(options.headers.Authorization, 'Bearer server-only-key'); const sent = JSON.parse(options.body); assert.equal(sent.model, 'deepseek-flash'); assert.deepEqual(sent.thinking, { type: 'disabled' }); assert.match(sent.messages[1].content, /如何改进/); return new Response(JSON.stringify({ choices: [{ message: { content: '每天固定学习时间' } }] }), { status: 200 }); };
   try {
     assert.equal((await worker.fetch(request(body), env)).status, 401);
     assert.equal(upstreamCalls, 0);
