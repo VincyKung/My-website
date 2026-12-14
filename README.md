@@ -1,6 +1,6 @@
 # 我的时间
 
-一个仅供本人使用的时间记录与复盘网站。前端准备发布到 GitHub Pages；Cloudflare Worker + D1 保存私密数据并同步，Resend 发送登录验证码。当前代码已可在本机试用，**尚未部署，也没有连接真实账号和云端数据库**。
+一个仅供本人使用的时间记录与复盘网站。前端发布到 GitHub Pages；Cloudflare Worker + D1 保存私密数据并同步，Cloudflare Pages 提供可访问的 API 入口，Resend 发送登录验证码。前端、数据库和 API 已部署；邮件密钥与首次账号设置仍待完成。
 
 ## 本机试用
 
@@ -22,6 +22,7 @@ npm run serve
 - `src/sync.js`：离线变更队列与分批同步；正在计时的状态不跨设备同步。
 - `sw.js`：离线打开网站所需的页面缓存。
 - `worker/`：单用户账号、邮箱验证码、私密数据同步 API 与 D1 数据表。
+- `pages-api/`：把公开的 Pages API 请求通过 Cloudflare 内部服务绑定转到 Worker。
 - `.github/workflows/pages.yml`：验证测试并发布前端到 GitHub Pages。
 
 ## 发布所需账号
@@ -30,15 +31,15 @@ npm run serve
 
 1. 在 Cloudflare 创建 D1 数据库 `my-time-db`。复制 `worker/wrangler.example.toml` 为 `worker/wrangler.toml`，填入 D1 的数据库 ID。网站来源已经设为 `https://vincykung.github.io`，密码重置链接地址设为 `https://vincykung.github.io/My-website/`。`worker/wrangler.toml` 已被 Git 忽略。
 2. 将 `worker/schema.sql` 执行到 D1。使用 Cloudflare Worker 的 Secret 功能设置 `SETUP_TOKEN`、`CODE_PEPPER`、`PASSWORD_PEPPER` 和 `RESEND_API_KEY`。三项随机密钥应分别生成，不要重复。`RESEND_FROM` 填可用的发件地址；Resend 默认测试域名能否用于你的收件邮箱，要在发布前实际验证。
-3. 部署 `worker/index.js`，取得 `https://...workers.dev` API 地址。先确认 `/api/health` 返回 `{ "ok": true }`，再用真实邮箱测试验证码投递。
-4. 使用已有公开仓库 [VincyKung/My-website](https://github.com/VincyKung/My-website)。在仓库的 **Settings → Secrets and variables → Actions → Variables** 添加 `MY_TIME_API_BASE`，值为上一步 Worker 的 HTTPS 地址。将本项目推送到 `main`，在 **Settings → Pages** 选择 **GitHub Actions**。工作流会先测试，再生成网站并发布到 `https://vincykung.github.io/My-website/`。未设置 API 地址时构建会失败，避免把仅本机试用版误发布。
+3. 部署 `worker/index.js`，再从 `pages-api/` 部署 Cloudflare Pages 项目 `my-time-sync`。其 `API` 服务绑定指向 Worker `my-time-api`。公开入口为 `https://my-time-sync.pages.dev`；验证 `/api/health` 返回 `{ "ok": true }`，再用真实邮箱测试验证码投递。当前网络无法稳定访问 `workers.dev`，因此网页使用 Pages 入口。
+4. 使用已有公开仓库 [VincyKung/My-website](https://github.com/VincyKung/My-website)。在仓库的 **Settings → Secrets and variables → Actions → Variables** 添加 `MY_TIME_API_BASE=https://my-time-sync.pages.dev`。将本项目推送到 `main`，在 **Settings → Pages** 选择 **GitHub Actions**。工作流会先测试，再生成网站并发布到 `https://vincykung.github.io/My-website/`。未设置 API 地址时构建会失败，避免把仅本机试用版误发布。
 5. 首次打开网站，点“首次设置”，用 Cloudflare 中设置的 `SETUP_TOKEN` 创建你唯一的邮箱账号。之后每次重新登录需密码和邮件验证码。完成首次设置后，服务器拒绝创建第二个账号。
 
 以上需要账号所有者在各服务的后台完成。其他 GPT 账号可以继续修改代码，但不应获得你的账号密码或生产密钥。
 
 ## 费用与可用性
 
-计划使用 [GitHub Pages 免费公开仓库](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site)、[Cloudflare Workers 免费额度](https://developers.cloudflare.com/workers/platform/pricing/)、[Cloudflare D1 免费额度](https://developers.cloudflare.com/d1/platform/pricing/) 与 [Resend 免费邮件额度](https://resend.com/pricing)。单人正常使用预计可在这些免费额度内，因而网站运行费预计为 0 元；AI API 不包含在内。免费额度可能调整，部署时需再核实。Cloudflare 免费 Worker 有单次请求的 CPU 和数据库查询限制，代码已把密码计算与同步批次控制在相应范围，但仍需真实部署验证。中国大陆访问 `workers.dev` 和登录邮件的实际稳定性也需在你的 iPhone 与 Mac 上验证，不能只凭本机测试保证。
+计划使用 [GitHub Pages 免费公开仓库](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site)、[Cloudflare Workers 免费额度](https://developers.cloudflare.com/workers/platform/pricing/)、[Cloudflare Pages 免费额度](https://developers.cloudflare.com/pages/platform/limits/)、[Cloudflare D1 免费额度](https://developers.cloudflare.com/d1/platform/pricing/) 与 [Resend 免费邮件额度](https://resend.com/pricing)。单人正常使用预计可在这些免费额度内，因而网站运行费预计为 0 元；AI API 不包含在内。免费额度可能调整，部署时需再核实。Cloudflare 免费 Worker 有单次请求的 CPU 和数据库查询限制，代码已把密码计算与同步批次控制在相应范围，但仍需真实部署验证。中国大陆访问 Pages 入口和登录邮件的实际稳定性也需在你的 iPhone 与 Mac 上验证，不能只凭本机测试保证。
 
 ## 数据与安全边界
 
@@ -48,4 +49,4 @@ npm run serve
 
 ## 当前验证
 
-运行 `npm test` 检查核心规则和模拟的账号／数据库流程。`npm run build` 需要 `MY_TIME_API_BASE` 环境变量；构建产物在 `dist/`。真实邮件投递、Cloudflare 部署及 iPhone 离线恢复仍需在账号连接后验证。
+运行 `npm test` 检查核心规则和模拟的账号／数据库流程。`npm run build` 需要 `MY_TIME_API_BASE` 环境变量；构建产物在 `dist/`。真实邮件投递及 iPhone 离线恢复仍需在账号连接后验证。
