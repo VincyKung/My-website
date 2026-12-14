@@ -5,12 +5,15 @@ import { API_BASE } from './config.js';
 import { buildAiContext, saveAiAnalysis } from './ai.js';
 import { previewImport, applyImport } from './import.js';
 import { readImportFile } from './import-file.js';
+import { reviewDistribution, reviewChartsHtml } from './review-charts.js';
 
 let state = loadState();
 let view = 'today';
 let selectedDate = localDay(Date.now());
 let period = 'day';
 let reviewKind = 'day';
+let selectedReviewCategory;
+let reviewChartData = null;
 let showCompare = false;
 let showTrend = false;
 let pendingImport = null;
@@ -258,7 +261,20 @@ function reviewGoalSummary(kind, key) {
 }
 function renderReviews() {
   const review=currentReview(); const key=review.key; const totals=totalsFor(key,reviewKind);
-  return `${title('复盘','把真实的一天，变成下一步的方向。')}<div class="tabs">${[['day','日'],['week','周'],['month','月'],['year','年']].map(([value,label])=>`<button data-review-kind="${value}" class="${reviewKind===value?'active':''}">${label}复盘</button>`).join('')}</div><div class="row" style="margin-bottom:20px"><input id="selected-date" aria-label="选择复盘日期" type="date" value="${selectedDate}" style="width:auto"><span class="pill ${review.status==='pending'?'warn':''}">${review.status==='complete'?'已完成':review.status==='pending'?'待检查':'草稿'}</span></div><div class="grid"><section class="panel"><h2>本期记录</h2><div class="stat-number">${minutes(totalMs(totals))}</div><p class="muted">${esc(key)} · ${Object.keys(totals).length} 个事项</p>${Object.entries(totals).map(([id,ms])=>`<p class="row-between small"><span>${esc(activityName(id))}</span><strong>${minutes(ms)}</strong></p>`).join('')}${reviewGoalSummary(reviewKind,key)}</section><section class="panel"><h2>${reviewKind==='day'?'今日':'本期'}复盘</h2><form id="review-form" class="stack">${reviewKind==='day'?`<div class="field"><label>10 件幸福感小事（完成时需填满）</label>${Array.from({length:10},(_,i)=>`<input name="happy-${i}" value="${esc(review.happyThings[i]??'')}" placeholder="第 ${i+1} 件小事">`).join('')}</div>`:''}${reviewFields[reviewKind].map(([id,label])=>`<div class="field"><label for="review-${id}">${label}${review.requiredFields.includes(id)?' *':''}</label><textarea id="review-${id}" name="field-${id}">${esc(review.fields[id]??'')}</textarea></div>`).join('')}<div class="actions"><button class="secondary" name="intent" value="save">保存草稿</button><button class="primary" name="intent" value="complete">确认完成</button></div></form></section></div>${renderAiPanel()}`;
+  reviewChartData=reviewDistribution(state,key,reviewKind);
+  if(selectedReviewCategory===undefined||selectedReviewCategory!==null&&!reviewChartData.categories.some((item)=>item.name===selectedReviewCategory))selectedReviewCategory=reviewChartData.categories[0]?.name??null;
+  return `${title('复盘','把真实的一天，变成下一步的方向。')}<div class="tabs">${[['day','日'],['week','周'],['month','月'],['year','年']].map(([value,label])=>`<button data-review-kind="${value}" class="${reviewKind===value?'active':''}">${label}复盘</button>`).join('')}</div><div class="row" style="margin-bottom:20px"><input id="selected-date" aria-label="选择复盘日期" type="date" value="${selectedDate}" style="width:auto"><span class="pill ${review.status==='pending'?'warn':''}">${review.status==='complete'?'已完成':review.status==='pending'?'待检查':'草稿'}</span></div>${reviewChartsHtml(reviewChartData,selectedReviewCategory)}<div class="grid" style="margin-top:22px"><section class="panel"><h2>本期记录</h2><div class="stat-number">${minutes(totalMs(totals))}</div><p class="muted">${esc(key)} · ${Object.keys(totals).length} 个事项</p>${Object.entries(totals).map(([id,ms])=>`<p class="row-between small"><span>${esc(activityName(id))}</span><strong>${minutes(ms)}</strong></p>`).join('')}${reviewGoalSummary(reviewKind,key)}</section><section class="panel"><h2>${reviewKind==='day'?'今日':'本期'}复盘</h2><form id="review-form" class="stack">${reviewKind==='day'?`<div class="field"><label>10 件幸福感小事（完成时需填满）</label>${Array.from({length:10},(_,i)=>`<input name="happy-${i}" value="${esc(review.happyThings[i]??'')}" placeholder="第 ${i+1} 件小事">`).join('')}</div>`:''}${reviewFields[reviewKind].map(([id,label])=>`<div class="field"><label for="review-${id}">${label}${review.requiredFields.includes(id)?' *':''}</label><textarea id="review-${id}" name="field-${id}">${esc(review.fields[id]??'')}</textarea></div>`).join('')}<div class="actions"><button class="secondary" name="intent" value="save">保存草稿</button><button class="primary" name="intent" value="complete">确认完成</button></div></form></section></div>${renderAiPanel()}`;
+}
+function showReviewBar(index) {
+  const selected=reviewChartData?.categories.find((item)=>item.name===selectedReviewCategory);
+  const bars=selected?selected.subcategories:reviewChartData?.allSubcategories??[];
+  const item=bars[index];if(!item)return;
+  const noteDialog=document.createElement('dialog');noteDialog.className='review-note-dialog';
+  noteDialog.innerHTML=`<div class="row-between"><h2>${esc(item.name)}</h2><button type="button" class="quiet" aria-label="关闭备注">关闭</button></div><p class="muted">${esc(item.category)} · ${(item.minutes/60).toFixed(1)} 小时</p><div class="review-note-content">${item.remarks.length?item.remarks.map((note)=>`<p>${esc(note)}</p>`).join(''):'<p>暂无备注</p>'}</div>`;
+  noteDialog.querySelector('button').addEventListener('click',()=>noteDialog.close());
+  noteDialog.addEventListener('click',(event)=>{if(event.target===noteDialog)noteDialog.close();});
+  noteDialog.addEventListener('close',()=>noteDialog.remove(),{once:true});
+  document.body.append(noteDialog);noteDialog.showModal();
 }
 function writeReview(data, intent='save', shouldRender=true) {
   const old=currentReview();const fields={};
@@ -288,10 +304,13 @@ function tick() {
 document.addEventListener('click',(event)=>{
   const nav=event.target.closest('[data-view]'); if(nav){view=nav.dataset.view;render();if(view==='settings')loadMonthlyBackupStatus();main.focus();return;}
   const periodButton=event.target.closest('[data-period]'); if(periodButton){period=periodButton.dataset.period;render();return;}
-  const reviewButton=event.target.closest('[data-review-kind]'); if(reviewButton){reviewKind=reviewButton.dataset.reviewKind;render();return;}
+  const reviewButton=event.target.closest('[data-review-kind]'); if(reviewButton){reviewKind=reviewButton.dataset.reviewKind;selectedReviewCategory=undefined;render();return;}
   const button=event.target.closest('[data-action]'); if(!button)return;
   const {action,id}=button.dataset;
   try {
+    if(action==='review-category'){selectedReviewCategory=button.dataset.name;render();return;}
+    if(action==='review-all'){selectedReviewCategory=null;render();return;}
+    if(action==='review-bar'){showReviewBar(Number(button.dataset.barIndex));return;}
     if(action==='auth-alternate'){authStage=authStage==='login'?'reset-request':'login';render();return;}
     if(action==='auth-setup'){authStage='setup';render();return;}
     if(action==='legacy-import-cancel'){legacyImportRows=null;legacyImportPreview=null;render();return;}
@@ -332,11 +351,14 @@ document.addEventListener('click',(event)=>{
     persist();
   } catch(error){toast(error.message);}
 });
+document.addEventListener('keydown',(event)=>{
+  if((event.key==='Enter'||event.key===' ')&&event.target.matches?.('svg [data-action="review-category"]')){event.preventDefault();event.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}
+});
 function markDayReview(day){state.reviews=markReviewsPending(state.reviews,[day]);}
 document.addEventListener('change',async(event)=>{
   if(event.target.closest('#review-form'))saveDraftNow();
   if(event.target.id==='category-select'){const items=activeActivities(event.target.value);document.querySelector('#activity-select').innerHTML=items.map((a)=>`<option value="${a.id}">${esc(a.name)}</option>`).join('');document.querySelector('[data-action="start"]').disabled=!items.length;}
-  if(event.target.id==='selected-date'){selectedDate=event.target.value;render();}
+  if(event.target.id==='selected-date'){selectedDate=event.target.value;selectedReviewCategory=undefined;render();}
   if(event.target.id==='theme'){localStorage.setItem('my-time-theme',event.target.value);applyTheme();}
   if(event.target.id==='long-timer'){state.longTimerHours=+event.target.value;persist();}
   if(event.target.dataset.requiredKind){const kind=event.target.dataset.requiredKind;state.reviewRequired??={};const values=new Set(state.reviewRequired[kind]??[]);event.target.checked?values.add(event.target.value):values.delete(event.target.value);state.reviewRequired[kind]=[...values];persist();}

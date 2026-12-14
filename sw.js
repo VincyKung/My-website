@@ -1,5 +1,5 @@
-const CACHE = 'my-time-shell-v3';
-const FILES = ['./', './index.html', './styles.css', './old-records-template.xlsx', './src/app.js', './src/ai.js', './src/import.js', './src/import-file.js', './src/model.js', './src/storage.js', './src/sync.js', './src/config.js'];
+const CACHE = 'my-time-shell-v4';
+const FILES = ['./', './index.html', './styles.css', './old-records-template.xlsx', './src/app.js', './src/ai.js', './src/import.js', './src/import-file.js', './src/model.js', './src/review-charts.js', './src/storage.js', './src/sync.js', './src/config.js'];
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)).then(() => self.skipWaiting()));
 });
