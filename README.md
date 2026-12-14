@@ -28,10 +28,10 @@ npm run serve
 
 需要你拥有 GitHub、Cloudflare、Resend 账号。建议用准备作为网站登录账号的同一个邮箱注册 Resend，以便先测试其默认发件地址能否向该邮箱投递；若默认地址不可用，就需要验证自己的发件域名。不要把密码、验证码、首次设置密钥、Resend API Key 或 DeepSeek API Key 放入 GitHub 仓库，也不要发到聊天中。
 
-1. 在 Cloudflare 创建 D1 数据库 `my-time-db`。复制 `worker/wrangler.example.toml` 为 `worker/wrangler.toml`，填入 D1 的数据库 ID、网站来源（例如 `https://你的用户名.github.io`）及完整网站地址（例如 `https://你的用户名.github.io/my-time/`，用于密码重置链接）。`worker/wrangler.toml` 已被 Git 忽略。
+1. 在 Cloudflare 创建 D1 数据库 `my-time-db`。复制 `worker/wrangler.example.toml` 为 `worker/wrangler.toml`，填入 D1 的数据库 ID。网站来源已经设为 `https://vincykung.github.io`，密码重置链接地址设为 `https://vincykung.github.io/My-website/`。`worker/wrangler.toml` 已被 Git 忽略。
 2. 将 `worker/schema.sql` 执行到 D1。使用 Cloudflare Worker 的 Secret 功能设置 `SETUP_TOKEN`、`CODE_PEPPER`、`PASSWORD_PEPPER` 和 `RESEND_API_KEY`。三项随机密钥应分别生成，不要重复。`RESEND_FROM` 填可用的发件地址；Resend 默认测试域名能否用于你的收件邮箱，要在发布前实际验证。
 3. 部署 `worker/index.js`，取得 `https://...workers.dev` API 地址。先确认 `/api/health` 返回 `{ "ok": true }`，再用真实邮箱测试验证码投递。
-4. 在你自己的 GitHub 账号下创建公开仓库 `my-time`。在仓库的 **Settings → Secrets and variables → Actions → Variables** 添加 `MY_TIME_API_BASE`，值为上一步 Worker 的 HTTPS 地址。将本项目推送到 `main`，在 **Settings → Pages** 选择 **GitHub Actions**。工作流会先测试，再生成网站并发布。未设置 API 地址时构建会失败，避免把仅本机试用版误发布。
+4. 使用已有公开仓库 [VincyKung/My-website](https://github.com/VincyKung/My-website)。在仓库的 **Settings → Secrets and variables → Actions → Variables** 添加 `MY_TIME_API_BASE`，值为上一步 Worker 的 HTTPS 地址。将本项目推送到 `main`，在 **Settings → Pages** 选择 **GitHub Actions**。工作流会先测试，再生成网站并发布到 `https://vincykung.github.io/My-website/`。未设置 API 地址时构建会失败，避免把仅本机试用版误发布。
 5. 首次打开网站，点“首次设置”，用 Cloudflare 中设置的 `SETUP_TOKEN` 创建你唯一的邮箱账号。之后每次重新登录需密码和邮件验证码。完成首次设置后，服务器拒绝创建第二个账号。
 
 以上需要账号所有者在各服务的后台完成。其他 GPT 账号可以继续修改代码，但不应获得你的账号密码或生产密钥。

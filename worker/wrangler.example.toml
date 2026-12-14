@@ -2,10 +2,10 @@ name = "my-time-api"
 main = "index.js"
 compatibility_date = "2026-12-14"
 
-# The deployed website origin, for example https://YOUR-NAME.github.io
+# GitHub Pages origin and full project URL
 [vars]
-ALLOWED_ORIGIN = "https://YOUR-NAME.github.io"
-PUBLIC_SITE_URL = "https://YOUR-NAME.github.io/my-time/"
+ALLOWED_ORIGIN = "https://vincykung.github.io"
+PUBLIC_SITE_URL = "https://vincykung.github.io/My-website/"
 RESEND_FROM = "我的时间 <onboarding@resend.dev>"
 
 [[d1_databases]]
