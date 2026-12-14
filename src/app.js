@@ -2,6 +2,7 @@ import { startTimer, pauseTimer, resumeTimer, stopTimer, switchTimer, splitEntry
 import { loadState, saveState, backupText, parseBackup, mergeBackup } from './storage.js';
 import { collectChanges, applyChanges, enqueueChanges, flushSync, readSyncMeta } from './sync.js';
 import { API_BASE } from './config.js';
+import { buildAiContext, saveAiAnalysis } from './ai.js';
 
 let state = loadState();
 let view = 'today';
@@ -21,6 +22,10 @@ if(resetMatch){challengeId=decodeURIComponent(resetMatch[1]);resetCode=resetMatc
 let syncMessage = API_BASE ? '等待同步' : '本机试用，尚未连接在线服务';
 let syncInFlight = false;
 let draftTimer = null;
+let aiSelections = [];
+let aiQuestion = '';
+let aiPreview = null;
+let aiBusy = false;
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#action-dialog');
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
@@ -95,7 +100,6 @@ function inPeriod(day, key, kind) {
 }
 function totalsFor(key, kind) {
   const conflicts = findConflicts(state.entries);
-  const pendingIds=new Set(readSyncMeta().pending.filter((item)=>item.collection==='entries').map((item)=>item.id));
   const totals = {};
   for (const entry of state.entries) {
     if (entry.secondary || conflicts.has(entry.id)) continue;
@@ -113,6 +117,19 @@ function periodDays(key, kind) {
   return (new Date(+key, 1, 29).getMonth() === 1 ? 366 : 365);
 }
 function title(text, sub='') { return `<header class="page-head"><div><p class="eyebrow">我的时间</p><h1>${text}</h1>${sub ? `<p class="muted">${sub}</p>` : ''}</div></header>`; }
+const aiKindName = { day:'日', week:'周', month:'月', year:'年' };
+function renderAiPanel() {
+  const analyses = [...(state.aiAnalyses ?? [])].sort((a,b) => b.createdAt - a.createdAt);
+  return `<section class="panel ai-panel" style="margin-top:22px"><div class="row-between"><h2>DeepSeek AI 辅助</h2><span class="pill">按需分析</span></div>
+    <p class="muted small">选择要分析的周期，可添加多个。点击生成时，所选周期的时间统计、备注和复盘文字会发送给 DeepSeek。结果由你决定是否保存。</p>
+    <div class="form-row"><div class="field"><label for="ai-kind">周期</label><select id="ai-kind">${Object.entries(aiKindName).map(([kind,label])=>`<option value="${kind}" ${kind===(view==='reviews'?reviewKind:period)?'selected':''}>${label}</option>`).join('')}</select></div><div class="field"><label for="ai-date">该周期内的日期</label><input id="ai-date" type="date" value="${selectedDate}"></div></div>
+    <div class="actions"><button class="secondary" type="button" data-action="ai-add-period">添加周期</button></div>
+    <div class="ai-periods" aria-label="已选分析周期">${aiSelections.length?aiSelections.map((item,index)=>`<span class="ai-chip">${aiKindName[item.kind]} · ${esc(item.key)} <button type="button" class="quiet" data-action="ai-remove-period" data-index="${index}" aria-label="移除 ${aiKindName[item.kind]} ${esc(item.key)}">×</button></span>`).join(''):'<p class="muted small">尚未添加周期</p>'}</div>
+    <form id="ai-form" class="stack"><div class="field"><label for="ai-question">想问 AI 什么？（可选）</label><textarea id="ai-question" name="question" maxlength="1000" placeholder="例如：比较上周与本周的学习时间，并点评我的周复盘">${esc(aiQuestion)}</textarea></div><button class="primary" ${aiBusy||!aiSelections.length?'disabled':''}>${aiBusy?'正在生成…':'生成分析'}</button></form>
+    ${aiPreview?`<div class="ai-result"><h3>本次结果 · 尚未保存</h3><p class="ai-answer">${esc(aiPreview.answer)}</p><div class="actions"><button class="secondary" data-action="ai-save">保存这次分析</button><button class="quiet" data-action="ai-discard">不保存</button></div></div>`:''}
+    <div class="ai-saved"><h3>已保存的分析</h3>${analyses.length?`<ul class="list">${analyses.map((item)=>`<li><div class="row-between"><strong>${esc(item.periods.map((p)=>`${aiKindName[p.kind]??p.kind} ${p.key}`).join('、'))}</strong><button class="danger" data-action="ai-delete" data-id="${esc(item.id)}">删除</button></div><p class="muted small">${esc(formatDateTime(item.createdAt))}${item.question?` · ${esc(item.question)}`:''}</p><p class="ai-answer">${esc(item.answer)}</p></li>`).join('')}</ul>`:'<p class="muted small">还没有保存的分析。</p>'}</div>
+  </section>`;
+}
 function render() {
   document.querySelectorAll('[data-view]').forEach((el) => el.classList.toggle('active', el.dataset.view === view));
   main.innerHTML = API_BASE && (!authToken || authStage==='reset-confirm') ? renderAuth() : view === 'today' ? renderToday() : view === 'stats' ? renderStats() : view === 'reviews' ? renderReviews() : renderSettings();
@@ -132,6 +149,7 @@ function renderAuth() {
 }
 function renderToday() {
   const primary = state.timers.find((t) => !t.secondary);
+  const pendingIds = new Set(readSyncMeta().pending.filter((item) => item.collection === 'entries').map((item) => item.id));
   const categories = activeCategories();
   const first = categories.find((c) => activeActivities(c.id).length) ?? categories[0];
   const activities = activeActivities(first?.id);
@@ -198,7 +216,7 @@ function renderStats() {
     ${showCompare?`<section class="panel" style="margin-top:22px"><h2>与上一周期比较</h2><p>本期 ${minutes(sum)} · 上期 ${minutes(previousTotal)}</p><p class="muted">${sum>=previousTotal?'增加':'减少'} ${minutes(Math.abs(sum-previousTotal))}</p></section>`:''}
     ${showTrend?`<section class="panel" style="margin-top:22px"><h2>最近 6 个周期</h2>${trend.map(([label,ms])=>`<div class="row" style="margin:10px 0"><span class="small" style="width:92px">${esc(label)}</span><div class="bar" style="flex:1"><span style="width:${ms/trendMax*100}%"></span></div><span class="small" style="min-width:75px;text-align:right">${minutes(ms)}</span></div>`).join('')}</section>`:''}
     <section class="panel" style="margin-top:22px"><h2>目标与进度</h2>${period==='month'||period==='year'?'<p class="muted">切换到日或周，查看相应目标进度。</p>':relevantGoals.length?`<ul class="list">${relevantGoals.map((g)=>{const actual=Math.round(goalActual(g,selectedDate)/60_000),target=g.mode==='max'?g.max:g.min,good=g.mode==='min'?actual>=target:g.mode==='max'?actual<=target:actual>=g.min&&actual<=g.max;return `<li class="row-between"><div><strong>${esc(g.scope==='category'?state.categories.find((c)=>c.id===g.scopeId)?.name:activityName(g.scopeId))}</strong><div class="small muted">${g.mode==='min'?'至少':g.mode==='max'?'不超过':'理想区间'} ${g.min}${g.mode==='range'?`–${g.max}`:''} 分钟 · 已记录 ${actual} 分钟${g.onlyOn?' · 仅当天':''}</div></div><div class="row"><span class="pill ${good?'':'warn'}">${good?'已达成':'进行中'}</span><button class="quiet" data-action="stop-goal" data-id="${g.id}">停用</button></div></li>`}).join('')}</ul>`:'<p class="empty">所选周期还没有目标。</p>'}
-    <form id="goal-form" class="stack"><div class="form-row"><div class="field"><label>对象</label><select name="scopeId" required>${state.categories.filter((c)=>!c.archived).map((c)=>`<option value="category:${c.id}">${esc(c.name)}（分类）</option>`).join('')}${selectableActivities().map((a)=>`<option value="activity:${a.id}">${esc(activityName(a.id))}</option>`).join('')}</select></div><div class="field"><label>周期</label><select name="cadence"><option value="day">每日</option><option value="week">每周</option></select></div></div><div class="form-row"><div class="field"><label>目标类型</label><select name="mode"><option value="min">至少</option><option value="max">不超过</option><option value="range">理想区间</option></select></div><div class="field"><label>分钟数（区间用 60-120）</label><input name="amount" placeholder="例如 60 或 60-120" required></div></div><div class="field"><label>生效范围</label><select name="duration"><option value="fixed">从今天起固定生效</option><option value="one-day">只调整所选日期</option></select></div><button class="secondary">添加目标</button></form></section>`;
+    <form id="goal-form" class="stack"><div class="form-row"><div class="field"><label>对象</label><select name="scopeId" required>${state.categories.filter((c)=>!c.archived).map((c)=>`<option value="category:${c.id}">${esc(c.name)}（分类）</option>`).join('')}${selectableActivities().map((a)=>`<option value="activity:${a.id}">${esc(activityName(a.id))}</option>`).join('')}</select></div><div class="field"><label>周期</label><select name="cadence"><option value="day">每日</option><option value="week">每周</option></select></div></div><div class="form-row"><div class="field"><label>目标类型</label><select name="mode"><option value="min">至少</option><option value="max">不超过</option><option value="range">理想区间</option></select></div><div class="field"><label>分钟数（区间用 60-120）</label><input name="amount" placeholder="例如 60 或 60-120" required></div></div><div class="field"><label>生效范围</label><select name="duration"><option value="fixed">从今天起固定生效</option><option value="one-day">只调整所选日期</option></select></div><button class="secondary">添加目标</button></form></section>${renderAiPanel()}`;
 }
 const reviewFields = {
   day:[['text','自由记录']],
@@ -225,7 +243,7 @@ function reviewGoalSummary(kind, key) {
 }
 function renderReviews() {
   const review=currentReview(); const key=review.key; const totals=totalsFor(key,reviewKind);
-  return `${title('复盘','把真实的一天，变成下一步的方向。')}<div class="tabs">${[['day','日'],['week','周'],['month','月'],['year','年']].map(([value,label])=>`<button data-review-kind="${value}" class="${reviewKind===value?'active':''}">${label}复盘</button>`).join('')}</div><div class="row" style="margin-bottom:20px"><input id="selected-date" aria-label="选择复盘日期" type="date" value="${selectedDate}" style="width:auto"><span class="pill ${review.status==='pending'?'warn':''}">${review.status==='complete'?'已完成':review.status==='pending'?'待检查':'草稿'}</span></div><div class="grid"><section class="panel"><h2>本期记录</h2><div class="stat-number">${minutes(totalMs(totals))}</div><p class="muted">${esc(key)} · ${Object.keys(totals).length} 个事项</p>${Object.entries(totals).map(([id,ms])=>`<p class="row-between small"><span>${esc(activityName(id))}</span><strong>${minutes(ms)}</strong></p>`).join('')}${reviewGoalSummary(reviewKind,key)}</section><section class="panel"><h2>${reviewKind==='day'?'今日':'本期'}复盘</h2><form id="review-form" class="stack">${reviewKind==='day'?`<div class="field"><label>10 件幸福感小事（完成时需填满）</label>${Array.from({length:10},(_,i)=>`<input name="happy-${i}" value="${esc(review.happyThings[i]??'')}" placeholder="第 ${i+1} 件小事">`).join('')}</div>`:''}${reviewFields[reviewKind].map(([id,label])=>`<div class="field"><label for="review-${id}">${label}${review.requiredFields.includes(id)?' *':''}</label><textarea id="review-${id}" name="field-${id}">${esc(review.fields[id]??'')}</textarea></div>`).join('')}<div class="actions"><button class="secondary" name="intent" value="save">保存草稿</button><button class="primary" name="intent" value="complete">确认完成</button></div></form></section></div>`;
+  return `${title('复盘','把真实的一天，变成下一步的方向。')}<div class="tabs">${[['day','日'],['week','周'],['month','月'],['year','年']].map(([value,label])=>`<button data-review-kind="${value}" class="${reviewKind===value?'active':''}">${label}复盘</button>`).join('')}</div><div class="row" style="margin-bottom:20px"><input id="selected-date" aria-label="选择复盘日期" type="date" value="${selectedDate}" style="width:auto"><span class="pill ${review.status==='pending'?'warn':''}">${review.status==='complete'?'已完成':review.status==='pending'?'待检查':'草稿'}</span></div><div class="grid"><section class="panel"><h2>本期记录</h2><div class="stat-number">${minutes(totalMs(totals))}</div><p class="muted">${esc(key)} · ${Object.keys(totals).length} 个事项</p>${Object.entries(totals).map(([id,ms])=>`<p class="row-between small"><span>${esc(activityName(id))}</span><strong>${minutes(ms)}</strong></p>`).join('')}${reviewGoalSummary(reviewKind,key)}</section><section class="panel"><h2>${reviewKind==='day'?'今日':'本期'}复盘</h2><form id="review-form" class="stack">${reviewKind==='day'?`<div class="field"><label>10 件幸福感小事（完成时需填满）</label>${Array.from({length:10},(_,i)=>`<input name="happy-${i}" value="${esc(review.happyThings[i]??'')}" placeholder="第 ${i+1} 件小事">`).join('')}</div>`:''}${reviewFields[reviewKind].map(([id,label])=>`<div class="field"><label for="review-${id}">${label}${review.requiredFields.includes(id)?' *':''}</label><textarea id="review-${id}" name="field-${id}">${esc(review.fields[id]??'')}</textarea></div>`).join('')}<div class="actions"><button class="secondary" name="intent" value="save">保存草稿</button><button class="primary" name="intent" value="complete">确认完成</button></div></form></section></div>${renderAiPanel()}`;
 }
 function writeReview(data, intent='save', shouldRender=true) {
   const old=currentReview();const fields={};
@@ -257,6 +275,17 @@ document.addEventListener('click',(event)=>{
   try {
     if(action==='auth-alternate'){authStage=authStage==='login'?'reset-request':'login';render();return;}
     if(action==='auth-setup'){authStage='setup';render();return;}
+    if(action==='ai-add-period'){
+      const kind=document.querySelector('#ai-kind').value, day=document.querySelector('#ai-date').value;
+      const selection={kind,key:periodKey(day,kind)};
+      if(aiSelections.some((item)=>item.kind===kind&&item.key===selection.key))throw Error('这个周期已添加');
+      if(aiSelections.length>=8)throw Error('最多选择 8 个周期');
+      aiSelections.push(selection);aiPreview=null;render();return;
+    }
+    if(action==='ai-remove-period'){aiSelections.splice(Number(button.dataset.index),1);aiPreview=null;render();return;}
+    if(action==='ai-save'){if(!aiPreview)return;state=saveAiAnalysis(state,aiPreview.periods,aiPreview.question,aiPreview.answer);aiPreview=null;persist();toast('分析已保存并等待同步');return;}
+    if(action==='ai-discard'){aiPreview=null;render();return;}
+    if(action==='ai-delete'){state.aiAnalyses=state.aiAnalyses.filter((item)=>item.id!==id);persist();toast('已删除分析');return;}
     if(action==='logout'){fetch(`${API_BASE}/api/logout`,{method:'POST',headers:{Authorization:`Bearer ${authToken}`}}).catch(()=>{});localStorage.removeItem('my-time-token');authToken=null;render();return;}
     if(action==='start'){const activityId=document.querySelector('#activity-select').value;state=startTimer(state,activityId);}
     if(action==='pause')state=pauseTimer(state,id);
@@ -294,6 +323,7 @@ function saveDraftNow(){
   if(form)try{writeReview(new FormData(form),'save',false);}catch(error){toast(error.message);}
 }
 document.addEventListener('input',(event)=>{
+  if(event.target.id==='ai-question'){aiQuestion=event.target.value;return;}
   if(!event.target.closest('#review-form'))return;
   if(draftTimer!==null)clearTimeout(draftTimer);
   draftTimer=setTimeout(saveDraftNow,500);
@@ -303,6 +333,21 @@ document.addEventListener('submit',(event)=>{
   event.preventDefault();const form=event.target;const data=new FormData(form);
   if(form.id==='review-form'&&draftTimer!==null){clearTimeout(draftTimer);draftTimer=null;}
   if(form.id==='auth-form'){handleAuth(data);return;}
+  if(form.id==='ai-form'){
+    if(aiBusy)return;
+    try {
+      saveDraftNow();
+      aiQuestion=String(data.get('question')??'');
+      const context=buildAiContext(state,aiSelections,aiQuestion);
+      if(!API_BASE||!authToken)throw Error('请先登录并连接在线服务');
+      aiBusy=true;aiPreview=null;render();
+      fetch(`${API_BASE}/api/ai/analyze`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${authToken}`},body:JSON.stringify(context)})
+        .then(async(response)=>{const result=await response.json();if(!response.ok)throw Error(result.error??'AI 分析失败');aiPreview={...context,answer:result.answer};})
+        .catch((error)=>toast(error.message))
+        .finally(()=>{aiBusy=false;render();});
+    } catch(error){toast(error.message);}
+    return;
+  }
   try{
     if(form.id==='dialog-form'){
       const {kind,id}=form.dataset;

@@ -1,4 +1,4 @@
-const COLLECTIONS = ['categories', 'activities', 'entries', 'goals', 'reviews'];
+const COLLECTIONS = ['categories', 'activities', 'entries', 'goals', 'reviews', 'aiAnalyses'];
 
 export function collectChanges(before, after) {
   const changes = [];

@@ -1,6 +1,6 @@
 # 我的时间
 
-一个仅供本人使用的时间记录与复盘网站。前端发布到 GitHub Pages；Cloudflare Worker + D1 保存私密数据并同步，Cloudflare Pages 提供可访问的 API 入口，Resend 发送登录验证码。前端、数据库和 API 已部署；邮件密钥与首次账号设置仍待完成。
+一个仅供本人使用的时间记录与复盘网站。前端发布到 GitHub Pages；Cloudflare Worker + D1 保存私密数据并同步，Cloudflare Pages 提供可访问的 API 入口，Resend 发送登录验证码。DeepSeek AI 可按指定周期分析时间与复盘文字，结果由用户决定是否保存。
 
 ## 本机试用
 
@@ -20,8 +20,9 @@ npm run serve
 - `src/model.js`：计时、跨午夜、重叠检测与复盘完成规则。
 - `src/storage.js`：本机保存、备份和只补缺失项的恢复。
 - `src/sync.js`：离线变更队列与分批同步；正在计时的状态不跨设备同步。
+- `src/ai.js`：按所选周期整理发送给 AI 的数据；未选择的周期不会进入请求。
 - `sw.js`：离线打开网站所需的页面缓存。
-- `worker/`：单用户账号、邮箱验证码、私密数据同步 API 与 D1 数据表。
+- `worker/`：单用户账号、邮箱验证码、私密数据同步及 DeepSeek 代理 API。
 - `pages-api/`：把公开的 Pages API 请求通过 Cloudflare 内部服务绑定转到 Worker。
 - `.github/workflows/pages.yml`：验证测试并发布前端到 GitHub Pages。
 
@@ -34,6 +35,7 @@ npm run serve
 3. 部署 `worker/index.js`，再从 `pages-api/` 部署 Cloudflare Pages 项目 `my-time-sync`。其 `API` 服务绑定指向 Worker `my-time-api`。公开入口为 `https://my-time-sync.pages.dev`；验证 `/api/health` 返回 `{ "ok": true }`，再用真实邮箱测试验证码投递。当前网络无法稳定访问 `workers.dev`，因此网页使用 Pages 入口。
 4. 使用已有公开仓库 [VincyKung/My-website](https://github.com/VincyKung/My-website)。在仓库的 **Settings → Secrets and variables → Actions → Variables** 添加 `MY_TIME_API_BASE=https://my-time-sync.pages.dev`。将本项目推送到 `main`，在 **Settings → Pages** 选择 **GitHub Actions**。工作流会先测试，再生成网站并发布到 `https://vincykung.github.io/My-website/`。未设置 API 地址时构建会失败，避免把仅本机试用版误发布。
 5. 首次打开网站，点“首次设置”，用 Cloudflare 中设置的 `SETUP_TOKEN` 创建你唯一的邮箱账号。之后每次重新登录需密码和邮件验证码。完成首次设置后，服务器拒绝创建第二个账号。
+6. 在 Cloudflare 的 Worker `my-time-api` 设置中添加加密环境变量 `DEEPSEEK_API_KEY`，值为 DeepSeek 平台生成的 API Key。只在 Cloudflare 后台输入，不要放进 GitHub、浏览器代码或聊天。然后在网站的「统计与目标」或「复盘」页添加分析周期，点击「生成分析」。只有点击「保存这次分析」才会同步结果；调用所选数据会发送给 DeepSeek，API 费用单独计算。
 
 以上需要账号所有者在各服务的后台完成。其他 GPT 账号可以继续修改代码，但不应获得你的账号密码或生产密钥。
 
@@ -45,7 +47,7 @@ npm run serve
 
 前端仓库公开，个人记录保存在受登录保护的 D1。浏览器离线期间保存完成记录和待同步变更；联网后按记录 ID 同步。不同设备误产生的重叠记录保留，处理前从统计中排除。已完成的计时才跨设备同步，正在计时的状态留在开始它的设备。登录会话在主动退出或重置密码后失效；应保管好自己的设备与登录密码。
 
-本机保存依赖浏览器存储。清除浏览器站点数据可能清除尚未同步的记录，因此发布前和首次真实使用前，应完成云端同步与恢复演练。iPhone 系统通知、AI 辅助、月度邮件备份及旧表格导入属于后续版本。
+本机保存依赖浏览器存储。清除浏览器站点数据可能清除尚未同步的记录，因此发布前和首次真实使用前，应完成云端同步与恢复演练。复盘提醒、iPhone 系统通知、月度邮件备份及旧表格导入属于后续版本。
 
 ## 当前验证
 

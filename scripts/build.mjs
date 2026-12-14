@@ -6,5 +6,5 @@ if (!api || !/^https:\/\/[^\s/]+/.test(api)) {
 }
 await mkdir('dist/src', { recursive: true });
 for (const file of ['index.html', 'styles.css', 'sw.js']) await copyFile(file, `dist/${file}`);
-for (const file of ['app.js', 'model.js', 'storage.js', 'sync.js']) await copyFile(`src/${file}`, `dist/src/${file}`);
+for (const file of ['app.js', 'ai.js', 'model.js', 'storage.js', 'sync.js']) await copyFile(`src/${file}`, `dist/src/${file}`);
 await writeFile('dist/src/config.js', `export const API_BASE = ${JSON.stringify(api.replace(/\/$/, ''))};\n`);

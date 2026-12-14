@@ -2,6 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { collectChanges, applyChanges, batchChanges, flushSync, enqueueChanges, readSyncMeta } from '../src/sync.js';
 
+test('saved AI analysis syncs and its deletion creates a tombstone', () => {
+  const base = { categories: [], activities: [], entries: [], goals: [], reviews: [], aiAnalyses: [] };
+  const value = { id: 'analysis-1', answer: '建议' };
+  const added = collectChanges(base, { ...base, aiAnalyses: [value] });
+  assert.equal(added[0].collection, 'aiAnalyses');
+  assert.deepEqual(applyChanges(base, added).aiAnalyses, [value]);
+  const removed = collectChanges({ ...base, aiAnalyses: [value] }, base);
+  assert.deepEqual(removed.map(({ collection, value }) => ({ collection, value })), [{ collection: 'aiAnalyses', value: null }]);
+});
+
 test('deleting an entry creates a tombstone so it cannot return on another device', () => {
   const before = { entries: [{ id: 'one', note: 'read' }], categories: [], activities: [], goals: [], reviews: [] };
   const after = { ...before, entries: [] };

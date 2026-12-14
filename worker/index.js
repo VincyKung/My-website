@@ -1,6 +1,7 @@
 import { digest, hashPassword, verifyPassword, randomToken } from './auth.js';
+import { analyzeWithDeepSeek, AiError } from './ai.js';
 
-const COLLECTIONS = new Set(['categories','activities','entries','goals','reviews','settings']);
+const COLLECTIONS = new Set(['categories','activities','entries','goals','reviews','aiAnalyses','settings']);
 const json = (value, status=200, headers={}) => new Response(JSON.stringify(value), {status, headers:{'Content-Type':'application/json; charset=utf-8',...headers}});
 const now = () => Date.now();
 
@@ -89,6 +90,11 @@ async function handle(request,env) {
     await env.DB.prepare('UPDATE owner SET salt = ?, iterations = ?, hash = ? WHERE id = 1').bind(password.salt,password.iterations,password.hash).run();
     await env.DB.prepare('DELETE FROM sessions').run();
     return json({ok:true});
+  }
+  if(path==='/api/ai/analyze'&&request.method==='POST'){
+    if(!await authenticated(request,env))return json({error:'请先登录'},401);
+    try { return json(await analyzeWithDeepSeek(env, await bodyOf(request))); }
+    catch(error) { if(error instanceof AiError)return json({error:error.message},error.status); throw error; }
   }
   if(path==='/api/sync'&&request.method==='POST'){
     if(!await authenticated(request,env))return json({error:'请先登录'},401);
