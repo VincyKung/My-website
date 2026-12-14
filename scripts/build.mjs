@@ -1,0 +1,10 @@
+import { mkdir, copyFile, writeFile } from 'node:fs/promises';
+
+const api = process.env.MY_TIME_API_BASE;
+if (!api || !/^https:\/\/[^\s/]+/.test(api)) {
+  throw new Error('Set MY_TIME_API_BASE to the deployed HTTPS Worker URL before publishing.');
+}
+await mkdir('dist/src', { recursive: true });
+for (const file of ['index.html', 'styles.css', 'sw.js']) await copyFile(file, `dist/${file}`);
+for (const file of ['app.js', 'model.js', 'storage.js', 'sync.js']) await copyFile(`src/${file}`, `dist/src/${file}`);
+await writeFile('dist/src/config.js', `export const API_BASE = ${JSON.stringify(api.replace(/\/$/, ''))};\n`);

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f7f9">
+  <title>我的时间</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">◷</span><strong>我的时间</strong></div>
+      <nav aria-label="主导航" id="main-nav">
+        <button data-view="today" class="active">今天</button>
+        <button data-view="stats">统计与目标</button>
+        <button data-view="reviews">复盘</button>
+        <button data-view="settings">设置与数据</button>
+      </nav>
+      <p class="sidebar-note">让每一天有迹可循。</p>
+    </aside>
+    <main id="main" tabindex="-1"></main>
+  </div>
+  <nav class="bottom-nav" aria-label="移动端主导航" id="mobile-nav">
+    <button data-view="today" class="active"><span>◷</span>今天</button>
+    <button data-view="stats"><span>▥</span>统计</button>
+    <button data-view="reviews"><span>✎</span>复盘</button>
+    <button data-view="settings"><span>⚙</span>设置</button>
+  </nav>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <dialog id="action-dialog" aria-labelledby="dialog-title"><form id="dialog-form" class="stack"><h2 id="dialog-title"></h2><div id="dialog-fields" class="stack"></div><div class="actions"><button class="quiet" type="button" id="dialog-cancel">取消</button><button class="primary" type="submit">确认</button></div></form></dialog>
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>

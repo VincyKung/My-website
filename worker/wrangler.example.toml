@@ -1,0 +1,14 @@
+name = "my-time-api"
+main = "index.js"
+compatibility_date = "2026-12-14"
+
+# The deployed website origin, for example https://YOUR-NAME.github.io
+[vars]
+ALLOWED_ORIGIN = "https://YOUR-NAME.github.io"
+PUBLIC_SITE_URL = "https://YOUR-NAME.github.io/my-time/"
+RESEND_FROM = "我的时间 <onboarding@resend.dev>"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "my-time-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"

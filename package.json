@@ -1,0 +1,10 @@
+{
+  "name": "my-time",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "build": "node scripts/build.mjs",
+    "serve": "python3 -m http.server 4173"
+  }
+}
