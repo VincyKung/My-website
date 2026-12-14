@@ -8,6 +8,10 @@
     "serve": "python3 -m http.server 4173"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "wrangler": "^4.173.1"
+  },
+  "dependencies": {
+    "read-excel-file": "^9.3.27"
   }
 }
