@@ -1,5 +1,6 @@
 import { digest, hashPassword, verifyPassword, randomToken } from './auth.js';
 import { analyzeWithDeepSeek, AiError } from './ai.js';
+import { runMonthlyBackup, monthlyBackupStatus } from './monthly-mail.js';
 
 const COLLECTIONS = new Set(['categories','activities','entries','goals','reviews','aiAnalyses','settings']);
 const json = (value, status=200, headers={}) => new Response(JSON.stringify(value), {status, headers:{'Content-Type':'application/json; charset=utf-8',...headers}});
@@ -51,6 +52,10 @@ async function authenticated(request,env) {
 async function handle(request,env) {
   const path=new URL(request.url).pathname;
   if(path==='/api/health'&&request.method==='GET')return json({ok:true});
+  if(path==='/api/monthly-backup/status'&&request.method==='GET'){
+    if(!await authenticated(request,env))return json({error:'请先登录'},401);
+    return json(await monthlyBackupStatus(env));
+  }
   if(path==='/api/setup'&&request.method==='POST'){
     if(!env.SETUP_TOKEN || request.headers.get('x-setup-token')!==env.SETUP_TOKEN)return json({error:'无权限'},403);
     if(!env.PASSWORD_PEPPER)return json({error:'密码服务尚未配置'},503);
@@ -118,6 +123,7 @@ async function handle(request,env) {
 }
 
 export default {
+  async scheduled(controller,env){await runMonthlyBackup(env,controller.scheduledTime);},
   async fetch(request,env){
     const origin=request.headers.get('origin');
     const allowed=(env.ALLOWED_ORIGIN??'').split(',').map((value)=>value.trim());

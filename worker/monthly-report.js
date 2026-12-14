@@ -27,7 +27,8 @@ export function monthlySnapshot(state, month) {
   const entries=(state.entries??[]).flatMap((entry)=>{
     const segments=entry.segments.map((item)=>({start:Math.max(start,item.start),end:Math.min(end,item.end)})).filter((item)=>item.end>item.start);
     if(!segments.length)return [];
-    return [{...entry,id:`monthly-${month}-${entry.id}`,start:segments[0].start,end:segments.at(-1).end,segments,durationMs:segments.reduce((sum,item)=>sum+item.end-item.start,0),offsetMinutes:480}];
+    const clipped=segments.length!==entry.segments.length||segments.some((segment,index)=>segment.start!==entry.segments[index].start||segment.end!==entry.segments[index].end);
+    return [{...entry,id:clipped?`monthly-${month}-${entry.id}`:entry.id,start:segments[0].start,end:segments.at(-1).end,segments,durationMs:segments.reduce((sum,item)=>sum+item.end-item.start,0),offsetMinutes:480}];
   });
   const goals=(state.goals??[]).filter((goal)=>goal.effectiveFrom<=`${month}-31`&&(!goal.endedOn||goal.endedOn>=`${month}-01`)&&(!goal.onlyOn||goal.onlyOn.startsWith(month)));
   const activityIds=new Set([...entries.map((entry)=>entry.activityId),...goals.filter((goal)=>goal.scope==='activity').map((goal)=>goal.scopeId)]);
@@ -48,7 +49,7 @@ export function monthlyReport(state, month) {
     const activity=state.activities?.find((item)=>item.id===entry.activityId);
     const categoryName=entry.categoryName??state.categories?.find((item)=>item.id===activity?.categoryId)?.name??'已删除分类';
     const activityName=entry.activityName??activity?.name??'已删除事项';
-    for(const [day,ms] of Object.entries(splitEntryByDay(entry))){
+    for(const [day,ms] of Object.entries(splitEntryByDay({...entry,offsetMinutes:480}))){
       if(!day.startsWith(month))continue;
       totalMs+=ms;
       categories.set(categoryName,(categories.get(categoryName)??0)+ms);

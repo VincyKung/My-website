@@ -105,3 +105,8 @@ export function completeReview(review) {
 export function editReview(review, fields) {
   return { ...review, fields: { ...review.fields, ...fields }, status: review.status === 'complete' ? 'pending' : review.status };
 }
+
+export function markReviewsPending(reviews, days) {
+  const affectedDays=new Set(days),affectedMonths=new Set(days.map((day)=>day.slice(0,7)));
+  return reviews.map((review)=>review.status==='complete'&&((review.kind==='day'&&affectedDays.has(review.key))||(review.kind==='month'&&affectedMonths.has(review.key)))?{...review,status:'pending'}:review);
+}

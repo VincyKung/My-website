@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startTimer, pauseTimer, resumeTimer, stopTimer, splitEntryByDay, findConflicts, summarizeDay, unrecordedIntervals, completeReview, editReview } from '../src/model.js';
+import { startTimer, pauseTimer, resumeTimer, stopTimer, splitEntryByDay, findConflicts, summarizeDay, unrecordedIntervals, completeReview, editReview, markReviewsPending } from '../src/model.js';
+
+test('changed time makes completed day and month reviews pending', () => {
+  const reviews=[{id:'day',kind:'day',key:'2026-12-31',status:'complete'},{id:'month',kind:'month',key:'2026-12',status:'complete'},{id:'other',kind:'month',key:'2026-11',status:'complete'}];
+  const next=markReviewsPending(reviews,['2026-12-31']);
+  assert.deepEqual(next.map((review)=>review.status),['pending','pending','complete']);
+  assert.equal(reviews[0].status,'complete');
+});
 
 test('paused time is excluded from a completed entry', () => {
   let state = { timers: [], entries: [] };

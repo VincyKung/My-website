@@ -2,6 +2,12 @@ name = "my-time-api"
 main = "index.js"
 compatibility_date = "2026-12-14"
 
+[triggers]
+crons = ["0 1 * * *"]
+
+[browser]
+binding = "BROWSER"
+
 # GitHub Pages origin and full project URL
 [vars]
 ALLOWED_ORIGIN = "https://vincykung.github.io"

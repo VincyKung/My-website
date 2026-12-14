@@ -1,4 +1,4 @@
-import { startTimer, pauseTimer, resumeTimer, stopTimer, switchTimer, splitEntryByDay, findConflicts, unrecordedIntervals, completeReview, editReview } from './model.js';
+import { startTimer, pauseTimer, resumeTimer, stopTimer, switchTimer, splitEntryByDay, findConflicts, unrecordedIntervals, completeReview, editReview, markReviewsPending } from './model.js';
 import { loadState, saveState, backupText, parseBackup, mergeBackup } from './storage.js';
 import { collectChanges, applyChanges, enqueueChanges, flushSync, readSyncMeta } from './sync.js';
 import { API_BASE } from './config.js';
@@ -25,6 +25,7 @@ const resetMatch=location.hash.match(/^#reset=([A-Za-z0-9%_-]+)\.([0-9]{6})$/);
 if(resetMatch){challengeId=decodeURIComponent(resetMatch[1]);resetCode=resetMatch[2];authStage='reset-confirm';}
 let syncMessage = API_BASE ? '等待同步' : '本机试用，尚未连接在线服务';
 let syncInFlight = false;
+let monthlyBackupStatus = null;
 let draftTimer = null;
 let aiSelections = [];
 let aiQuestion = '';
@@ -68,6 +69,16 @@ async function syncSoon() {
   }
   catch(error){syncMessage=error.message;if(!document.activeElement?.closest('#review-form'))render();}
   finally { syncInFlight=false; if (readSyncMeta().pending.length && navigator.onLine && syncMessage==='已同步') queueMicrotask(syncSoon); }
+}
+async function loadMonthlyBackupStatus() {
+  if(!API_BASE||!authToken)return;
+  try {
+    const response=await fetch(`${API_BASE}/api/monthly-backup/status`,{headers:{Authorization:`Bearer ${authToken}`}});
+    const result=await response.json();
+    if(!response.ok)throw Error(result.error??'状态读取失败');
+    monthlyBackupStatus=result;
+  } catch(error) { monthlyBackupStatus={months:[],error:error.message}; }
+  if(view==='settings')render();
 }
 async function authRequest(path,body,extraHeaders={}) {
   const response=await fetch(`${API_BASE}${path}`,{method:'POST',headers:{'Content-Type':'application/json',...extraHeaders},body:JSON.stringify(body)});
@@ -265,6 +276,7 @@ function renderSettings() {
   return `${title('设置与数据','只保留你真正需要的选项。')}<p class="note">${esc(syncMessage)}${API_BASE&&readSyncMeta().pending.length?` · ${readSyncMeta().pending.length} 项待同步`:''}</p><div class="grid"><section class="panel"><h2>分类与事项</h2><ul class="list">${state.categories.map((c)=>`<li><div class="row-between"><strong>${esc(c.name)} ${c.archived?'<span class="pill">已停用</span>':''}</strong><div class="row"><button class="quiet" data-action="rename-category" data-id="${c.id}">改名</button><button class="quiet" data-action="archive-category" data-id="${c.id}">${c.archived?'启用':'停用'}</button></div></div>${state.activities.filter((a)=>a.categoryId===c.id).map((a)=>`<div class="row-between small" style="padding:8px 0 0 12px"><span>${esc(a.name)} ${a.archived?'（已停用）':''}</span><button class="quiet" data-action="rename-activity" data-id="${a.id}">改名</button><button class="quiet" data-action="archive-activity" data-id="${a.id}">${a.archived?'启用':'停用'}</button></div>`).join('')}</li>`).join('')}</ul><form id="category-form" class="row" style="margin-top:16px"><input name="name" placeholder="新分类名称" aria-label="新分类名称" required style="flex:1"><button class="secondary">添加分类</button></form><form id="activity-form" class="stack" style="margin-top:16px"><div class="form-row"><select name="categoryId" aria-label="所属分类">${activeCategories().map((c)=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select><input name="name" placeholder="新事项名称" aria-label="新事项名称" required></div><button class="secondary">添加事项</button></form></section><section class="panel"><h2>偏好与备份</h2>${API_BASE?`<p class="muted small">账号：${esc(localStorage.getItem('my-time-email')??'已登录')}</p>`:''}<p class="muted small">待处理重叠：${findConflicts(state.entries).size} 条</p><div class="stack"><div class="field"><label for="theme">外观</label><select id="theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></div><div class="field"><label for="long-timer">长时间计时提醒（小时）</label><input id="long-timer" type="number" min="1" max="48" value="${state.longTimerHours??8}"></div><div class="actions"><button class="secondary" data-action="export">下载完整备份</button><label class="quiet" style="display:inline-flex;align-items:center">导入备份<input id="import-file" type="file" accept="application/json,.json" hidden></label></div><p class="muted small">导入只添加缺少的记录，不覆盖现有记录。</p>${API_BASE&&authToken?'<button class="quiet" data-action="logout">退出登录</button>':''}</div></section></div>
   <section class="panel" style="margin-top:22px"><h2>导入旧时间记录</h2><p class="muted small">先下载 Excel 模板，按北京时间填写开始和结束时间。也可以上传相同列名的 UTF-8 CSV。文件只在当前浏览器解析，确认后才加入记录。</p><div class="actions"><a class="secondary" href="./old-records-template.xlsx" download="旧时间记录导入模板.xlsx">下载 Excel 模板</a><label class="quiet" style="display:inline-flex;align-items:center">上传填写好的模板<input id="legacy-import-file" type="file" accept=".xlsx,.csv" hidden></label></div>
   ${legacyImportPreview?`<div class="import-preview"><h3>导入预览</h3><p class="small">可导入 ${legacyImportPreview.valid.length} 条 · 重复跳过 ${legacyImportPreview.duplicates.length} 条 · 重叠待检查 ${legacyImportPreview.overlaps.length} 条 · 错误 ${legacyImportPreview.errors.length} 条</p><p class="muted small">将新建 ${legacyImportPreview.newCategories.length} 个分类、${legacyImportPreview.newActivities.length} 个具体事项。</p>${legacyImportPreview.errors.length?`<ul class="list">${legacyImportPreview.errors.map((item)=>`<li class="small warn-text">第 ${item.row} 行：${esc(item.message)}</li>`).join('')}</ul>`:''}${legacyImportPreview.overlaps.length?`<p class="muted small">重叠行：${legacyImportPreview.overlaps.map((item)=>item.row).join('、')}。导入后请在时间线检查。</p>`:''}<div class="actions"><button class="primary" data-action="legacy-import-confirm" ${legacyImportPreview.errors.length||!legacyImportPreview.valid.length?'disabled':''}>确认导入</button><button class="quiet" data-action="legacy-import-cancel">取消</button></div></div>`:''}</section>
+  <section class="panel" style="margin-top:22px"><h2>每月邮件备份</h2><p class="muted small">月份结束且月复盘已完成后，服务器每天北京时间 09:00 检查并发至账号邮箱。邮件附 HTML、PDF 月报和仅含该月数据的 JSON 恢复文件。</p>${monthlyBackupStatus?.error?`<p class="warn-text small">状态读取失败：${esc(monthlyBackupStatus.error)}</p>`:monthlyBackupStatus?.months?.length?`<ul class="list">${monthlyBackupStatus.months.map((item)=>`<li class="row-between"><span>${esc(item.month)} · ${item.status==='sent'?'已发送':'待重试'}${item.error?` · ${esc(item.error)}`:''}</span>${item.sent_at?`<span class="muted small">${esc(formatDateTime(item.sent_at))}</span>`:''}</li>`).join('')}</ul>`:'<p class="muted small">尚无发送记录。未完成月复盘时会继续等待。</p>'}</section>
   <section class="panel" style="margin-top:22px"><h2>复盘必填栏目</h2><p class="muted small">日复盘固定为写满 10 件小事；其他周期由你选择。</p>${[['week','周'],['month','月'],['year','年']].map(([kind,label])=>`<div style="margin-top:16px"><h3>${label}复盘</h3><div class="row">${reviewFields[kind].map(([id,text])=>`<label class="row small"><input type="checkbox" data-required-kind="${kind}" value="${id}" ${state.reviewRequired?.[kind]?.includes(id)?'checked':''} style="width:auto;min-height:0">${text}</label>`).join('')}</div></div>`).join('')}</section>`;
 }
 function tick() {
@@ -274,7 +286,7 @@ function tick() {
   if (timer && ms > (state.longTimerHours??8)*3_600_000 && !timer.alerted) { timer.alerted=true; saveState(state); toast('这段计时已持续较久，请检查是否忘记结束。'); }
 }
 document.addEventListener('click',(event)=>{
-  const nav=event.target.closest('[data-view]'); if(nav){view=nav.dataset.view;render();main.focus();return;}
+  const nav=event.target.closest('[data-view]'); if(nav){view=nav.dataset.view;render();if(view==='settings')loadMonthlyBackupStatus();main.focus();return;}
   const periodButton=event.target.closest('[data-period]'); if(periodButton){period=periodButton.dataset.period;render();return;}
   const reviewButton=event.target.closest('[data-review-kind]'); if(reviewButton){reviewKind=reviewButton.dataset.reviewKind;render();return;}
   const button=event.target.closest('[data-action]'); if(!button)return;
@@ -320,7 +332,7 @@ document.addEventListener('click',(event)=>{
     persist();
   } catch(error){toast(error.message);}
 });
-function markDayReview(day){const review=state.reviews.find((r)=>r.kind==='day'&&r.key===day);if(review?.status==='complete')review.status='pending';}
+function markDayReview(day){state.reviews=markReviewsPending(state.reviews,[day]);}
 document.addEventListener('change',async(event)=>{
   if(event.target.closest('#review-form'))saveDraftNow();
   if(event.target.id==='category-select'){const items=activeActivities(event.target.value);document.querySelector('#activity-select').innerHTML=items.map((a)=>`<option value="${a.id}">${esc(a.name)}</option>`).join('');document.querySelector('[data-action="start"]').disabled=!items.length;}

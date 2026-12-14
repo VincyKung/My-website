@@ -17,6 +17,12 @@ test('monthly JSON keeps only its side of a midnight and year boundary', () => {
   assert.deepEqual(parseBackup(JSON.stringify(december)).entries,december.entries);
 });
 
+test('monthly JSON preserves original IDs for records fully inside the month', () => {
+  const state=base();
+  state.entries=[entry('existing',Date.parse('2026-12-14T01:00:00Z'),Date.parse('2026-12-14T02:00:00Z'))];
+  assert.equal(monthlySnapshot(state,'2026-12').entries[0].id,'existing');
+});
+
 test('monthly report excludes secondary and conflicting main time', () => {
   const state=base();
   state.entries=[
